@@ -2,14 +2,14 @@ name: GCP SOT Terraform
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, test]
     paths:
       - "sot/**"
       - "terraform/**"
       - "scripts/**"
       - ".github/workflows/terraform-iam.yml"
   push:
-    branches: [main]
+    branches: [main, test]
     paths:
       - "sot/**"
       - "terraform/**"
@@ -72,14 +72,11 @@ jobs:
       - name: Terraform plan
         run: |
           terraform -chdir=terraform plan -no-color -input=false -out=tfplan \
-            -var-file=../sot/firwall.json \
-            -var-file=../sot/gke_workload_identities.auto.tfvars.json \
+            -var-file=../sot/project_vars.auto.tfvars.json \
             -var-file=../sot/projec_apis.auto.tfvars.json \
             -var-file=../sot/project_roles.auto.tfvars.json \
-            -var-file=../sot/project_vars.auto.tfvars.json \
             -var-file=../sot/service_account.auto.tfvars.json \
-            -var-file=../sot/service_account_roles.auto.tfvars.json \
-            -var-file=../sot/shared_vpc_users.auto.tfvars.json
+            -var-file=../sot/service_account_roles.auto.tfvars.json
       - name: Publish plan summary
         if: always()
         run: |
@@ -104,7 +101,7 @@ jobs:
 
   apply:
     name: Terraform apply (after merge)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')
     needs: validate
     runs-on: ubuntu-latest
     environment: gcp-production
@@ -126,14 +123,11 @@ jobs:
       - name: Create plan and apply merged configuration
         run: |
           terraform -chdir=terraform plan -no-color -input=false -out=tfplan \
-            -var-file=../sot/firwall.json \
-            -var-file=../sot/gke_workload_identities.auto.tfvars.json \
+            -var-file=../sot/project_vars.auto.tfvars.json \
             -var-file=../sot/projec_apis.auto.tfvars.json \
             -var-file=../sot/project_roles.auto.tfvars.json \
-            -var-file=../sot/project_vars.auto.tfvars.json \
             -var-file=../sot/service_account.auto.tfvars.json \
-            -var-file=../sot/service_account_roles.auto.tfvars.json \
-            -var-file=../sot/shared_vpc_users.auto.tfvars.json
+            -var-file=../sot/service_account_roles.auto.tfvars.json
           terraform -chdir=terraform apply -input=false -auto-approve tfplan
       - name: Publish apply summary
         if: always()
