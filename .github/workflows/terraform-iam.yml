@@ -1,20 +1,9 @@
 name: GCP SOT Terraform
 
 on:
-  pull_request:
-    branches: [main, test]
-    paths:
-      - "sot/**"
-      - "terraform/**"
-      - "scripts/**"
-      - ".github/workflows/terraform-iam.yml"
   push:
     branches: [main, test]
-    paths:
-      - "sot/**"
-      - "terraform/**"
-      - "scripts/**"
-      - ".github/workflows/terraform-iam.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -99,7 +88,7 @@ jobs:
 
   apply:
     name: Terraform apply
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')
     needs: validate
     runs-on: ubuntu-latest
     environment: gcp-production
