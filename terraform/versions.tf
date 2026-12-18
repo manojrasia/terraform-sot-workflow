@@ -9,7 +9,7 @@ terraform {
   }
 
   backend "gcs" {
-    bucket = "REPLACE_WITH_TERRAFORM_STATE_BUCKET"
+    bucket = "boreal-conquest-421512-tfstate"
     prefix = "gcp-sot/foundation.tfstate"
   }
 }

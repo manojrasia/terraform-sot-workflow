@@ -1,20 +1,9 @@
 name: GCP SOT Terraform
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "sot/**"
-      - "terraform/**"
-      - "scripts/**"
-      - ".github/workflows/terraform-iam.yml"
   push:
-    branches: [main]
-    paths:
-      - "sot/**"
-      - "terraform/**"
-      - "scripts/**"
-      - ".github/workflows/terraform-iam.yml"
+    branches: [main, test]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,7 +12,7 @@ env:
   TF_IN_AUTOMATION: "true"
 
 concurrency:
-  group: gcp-sot-terraform-${{ github.ref }}
+  group: gcp-sot-terraform
   cancel-in-progress: false
 
 jobs:
@@ -54,16 +43,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-      - name: Authenticate using read-only WIF identity
+      - name: Authenticate using Terraform service account
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.PLAN_SERVICE_ACCOUNT }}
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
@@ -72,14 +59,11 @@ jobs:
       - name: Terraform plan
         run: |
           terraform -chdir=terraform plan -no-color -input=false -out=tfplan \
-            -var-file=../sot/firwall.json \
-            -var-file=../sot/gke_workload_identities.auto.tfvars.json \
+            -var-file=../sot/project_vars.auto.tfvars.json \
             -var-file=../sot/projec_apis.auto.tfvars.json \
             -var-file=../sot/project_roles.auto.tfvars.json \
-            -var-file=../sot/project_vars.auto.tfvars.json \
             -var-file=../sot/service_account.auto.tfvars.json \
-            -var-file=../sot/service_account_roles.auto.tfvars.json \
-            -var-file=../sot/shared_vpc_users.auto.tfvars.json
+            -var-file=../sot/service_account_roles.auto.tfvars.json
       - name: Publish plan summary
         if: always()
         run: |
@@ -103,37 +87,32 @@ jobs:
           retention-days: 3
 
   apply:
-    name: Terraform apply (after merge)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    name: Terraform apply
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')
     needs: validate
     runs-on: ubuntu-latest
     environment: gcp-production
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
-      - name: Authenticate using apply WIF identity
+      - name: Authenticate using Terraform service account
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.APPLY_SERVICE_ACCOUNT }}
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
       - name: Terraform init with remote backend
         run: terraform -chdir=terraform init
-      - name: Create plan and apply merged configuration
+      - name: Create plan and apply configuration
         run: |
           terraform -chdir=terraform plan -no-color -input=false -out=tfplan \
-            -var-file=../sot/firwall.json \
-            -var-file=../sot/gke_workload_identities.auto.tfvars.json \
+            -var-file=../sot/project_vars.auto.tfvars.json \
             -var-file=../sot/projec_apis.auto.tfvars.json \
             -var-file=../sot/project_roles.auto.tfvars.json \
-            -var-file=../sot/project_vars.auto.tfvars.json \
             -var-file=../sot/service_account.auto.tfvars.json \
-            -var-file=../sot/service_account_roles.auto.tfvars.json \
-            -var-file=../sot/shared_vpc_users.auto.tfvars.json
+            -var-file=../sot/service_account_roles.auto.tfvars.json
           terraform -chdir=terraform apply -input=false -auto-approve tfplan
       - name: Publish apply summary
         if: always()
