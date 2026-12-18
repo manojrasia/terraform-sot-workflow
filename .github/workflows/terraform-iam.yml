@@ -23,7 +23,7 @@ env:
   TF_IN_AUTOMATION: "true"
 
 concurrency:
-  group: gcp-sot-terraform-${{ github.ref }}
+  group: gcp-sot-terraform
   cancel-in-progress: false
 
 jobs:
