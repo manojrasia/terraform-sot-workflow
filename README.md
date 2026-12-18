@@ -129,15 +129,11 @@ The firewall file contains illustrative ingress and egress rules, all scoped to 
 3. Ensure the referenced GCP projects, VPC networks, and GKE clusters already exist. The project metadata file does not create projects.
 4. Create a dedicated GCS bucket for Terraform state before the first backend initialization. Enable object versioning, uniform bucket-level access, and public access prevention.
 5. Replace `REPLACE_WITH_TERRAFORM_STATE_BUCKET` in `terraform/versions.tf` with the actual bucket name. Do not commit credentials or state files.
-6. Configure GitHub OIDC Workload Identity Federation (WIF), restricting the provider trust to this repository and the intended branch/environment claims.
-7. Create separate least-privilege plan and apply service accounts. Grant the plan identity read permissions needed to inspect the managed resources and access the state bucket. Grant the apply identity only the permissions required for the declared resources and state access.
-8. Add these GitHub Actions repository secrets:
-   - `WIF_PROVIDER`: full Workload Identity Provider resource name.
-   - `PLAN_SERVICE_ACCOUNT`: plan service-account email.
-   - `APPLY_SERVICE_ACCOUNT`: apply service-account email.
-9. Protect `main`. Configure the `gcp-production` GitHub Environment with required reviewers if production approval is desired.
+6. Use the Terraform service account `terraform@boreal-conquest-421512.iam.gserviceaccount.com`. Grant it the permissions required for the declared resources and access to the state bucket.
+7. Create a JSON key for that service account and add it as the GitHub Actions repository secret `GCP_SA_KEY` (the full JSON content). Rotate the key regularly.
+8. Protect `main`. Configure the `gcp-production` GitHub Environment with required reviewers if production approval is desired.
 
-Do not use service-account JSON keys. Do not grant cloud credentials to untrusted fork pull requests.
+Never commit the service-account key. Do not grant cloud credentials to untrusted fork pull requests.
 
 ## Terraform execution
 
@@ -202,14 +198,14 @@ Workflow: `.github/workflows/terraform-iam.yml`
 | Event | Job | What it does |
 |---|---|---|
 | Pull request targeting `main` | `validate` | Validates JSON, checks Terraform formatting, initializes without backend, and validates the module |
-| Same-repository pull request | `plan` | Authenticates with the read-only WIF identity, initializes the GCS backend, and runs Terraform plan |
-| Push/merge to `main` | `validate`, then `apply` | Revalidates, authenticates with the apply WIF identity, creates a fresh plan, and applies it |
+| Same-repository pull request | `plan` | Authenticates with the Terraform service account key, initializes the GCS backend, and runs Terraform plan |
+| Push/merge to `main` | `validate`, then `apply` | Revalidates, authenticates with the Terraform service account key, creates a fresh plan, and applies it |
 
 ### Pull request execution
 
 1. A developer edits one or more files under `sot/` or `terraform/` and opens a pull request to `main`.
 2. The validation job checks all eight JSON inputs, runs `terraform fmt -check`, initializes Terraform with `-backend=false`, and runs `terraform validate`.
-3. For a pull request originating from this repository, the plan job authenticates through GitHub OIDC/WIF using `PLAN_SERVICE_ACCOUNT`.
+3. For a pull request originating from this repository, the plan job authenticates using the `GCP_SA_KEY` secret.
 4. The plan job initializes the configured GCS backend, supplies all eight JSON files using explicit `-var-file` paths, and creates a plan.
 5. The plan output is written to the GitHub Actions job summary and uploaded as a short-retention workflow artifact for review.
 
@@ -220,7 +216,7 @@ Fork pull requests intentionally do not receive cloud credentials. Review their 
 1. After the pull request is reviewed and merged, a push to `main` triggers the workflow.
 2. The validation job runs again against the merged commit.
 3. The apply job waits for validation and the configured `gcp-production` environment approval, if reviewers are configured.
-4. The job authenticates with `APPLY_SERVICE_ACCOUNT` using WIF.
+4. The job authenticates with the `GCP_SA_KEY` secret.
 5. It initializes the backend, creates a fresh plan from the merged SOT files, and applies that plan.
 6. The job logs and Terraform output are available in the GitHub Actions run.
 

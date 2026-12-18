@@ -54,16 +54,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-      - name: Authenticate using read-only WIF identity
+      - name: Authenticate using Terraform service account
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.PLAN_SERVICE_ACCOUNT }}
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
@@ -107,14 +105,12 @@ jobs:
     environment: gcp-production
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
-      - name: Authenticate using apply WIF identity
+      - name: Authenticate using Terraform service account
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.APPLY_SERVICE_ACCOUNT }}
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
