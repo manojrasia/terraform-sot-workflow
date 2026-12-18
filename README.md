@@ -1,5 +1,7 @@
 # GCP SOT Terraform GitOps
 
+Workable eg is in test folder
+
 This repository uses JSON files under `sot/` as the source of truth and Terraform code under `terraform/` to manage selected GCP foundation and IAM configuration. The current dummy configuration is intentionally scoped to one GCP project: `dummy-dev-project`.
 
 ## Repository layout
