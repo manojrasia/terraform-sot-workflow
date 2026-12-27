@@ -95,14 +95,16 @@ Edit `sot/service_accounts.auto.tfvars.json`:
 
 ```json
 {
-  "service_accounts": { "org-policy-admin": "Applies org policies on this project (used by GitHub Actions CI)" },
+  "service_accounts": {},
   "project_iam_bindings": {
-    "roles/orgpolicy.policyAdmin": ["sa:org-policy-admin"]
+    "roles/iam.serviceAccountAdmin": ["serviceAccount:org-policy-admin@<PROJECT_ID>.iam.gserviceaccount.com"],
+    "roles/resourcemanager.projectIamAdmin": ["serviceAccount:org-policy-admin@<PROJECT_ID>.iam.gserviceaccount.com"],
+    "roles/serviceusage.serviceUsageConsumer": ["serviceAccount:org-policy-admin@<PROJECT_ID>.iam.gserviceaccount.com"]
   }
 }
 ```
 
-`sa:<key>` refers to an account declared in `service_accounts`. `serviceAccount:...@...` and `group:...@...` members also work. Bindings are additive; existing project IAM is never removed.
+`org-policy-admin` (the CI account) is created by hand in Step 6, so it is listed by email and `service_accounts` stays empty. `roles/orgpolicy.policyAdmin` is **not** listed here because it cannot be granted on a project (Step 6). `sa:<key>` refers to an account declared in `service_accounts`. `serviceAccount:...@...` and `group:...@...` members also work. Bindings are additive; existing project IAM is never removed.
 
 ### Step 5 – Validate locally
 
@@ -120,20 +122,16 @@ CI cannot run until its service account exists. `org-policy-admin` is created on
 gcloud iam service-accounts create org-policy-admin --project=$P --display-name="Org policy admin (CI)"
 ```
 
-Grant the org-policy role. `roles/orgpolicy.policyAdmin` **cannot be granted on a project** (GCP returns `400 Role ... is not supported for this resource`), so it is granted on the folder or organization above the project, once, by hand. Terraform does not manage this binding.
+Grant the org-policy role. `roles/orgpolicy.policyAdmin` (Console name: **Organization Policy Administrator**) is **not accepted on a project or a folder** (GCP returns `400 Role ... is not supported for this resource`). It can only be granted on the **organization**, once, by hand. Terraform does not manage this binding.
 
 ```bash
 SA=org-policy-admin@$P.iam.gserviceaccount.com
-
-# Preferred (narrower): the folder that contains the project
-gcloud projects describe $P --format="value(parent.type,parent.id)"
-gcloud resource-manager folders add-iam-policy-binding <FOLDER_ID> --member serviceAccount:$SA --role roles/orgpolicy.policyAdmin
-
-# If the role is not accepted on the folder, grant it on the organization
 gcloud organizations add-iam-policy-binding 1050736301565 --member serviceAccount:$SA --role roles/orgpolicy.policyAdmin
 ```
 
-This role lets the account set org policies on everything below the point where it is granted, so use the lowest level that GCP accepts.
+You need a role that can edit the org's IAM (for example **Organization Administrator**) to run this. Do not give the CI account Organization Administrator.
+
+This role lets the account change org policies on every project and folder in the org. Terraform here only touches the target project, but protect the key (`ORG_SA_KEY`), rotate it, and require PR review on `org`/`main`.
 
 The other roles are project-level and are managed by Terraform from the SOT.
 
@@ -152,7 +150,7 @@ Roles granted to `org-policy-admin`:
 
 | Role | Why |
 |---|---|
-| `roles/orgpolicy.policyAdmin` (folder/org, manual) | create/update org policies on the project |
+| `roles/orgpolicy.policyAdmin` (organization, manual) | create/update org policies on the project |
 | `roles/iam.serviceAccountAdmin` | create the service accounts listed in the SOT |
 | `roles/resourcemanager.projectIamAdmin` | grant the project roles listed in the SOT |
 | `roles/serviceusage.serviceUsageConsumer` | use the project as API quota project |
@@ -329,11 +327,9 @@ Exempt one VM from the external IP block instead of using `deny_all`:
 ```json
 {
   "service_accounts": {
-    "org-policy-admin": "Applies org policies on this project (used by CI)",
     "network-auditor": "Read-only network auditing"
   },
   "project_iam_bindings": {
-    "roles/orgpolicy.policyAdmin": ["sa:org-policy-admin"],
     "roles/compute.networkViewer": [
       "sa:network-auditor",
       "serviceAccount:existing-sa@other-project.iam.gserviceaccount.com",
@@ -479,8 +475,8 @@ To add another policy, copy an example from "SOT reference with examples" into `
 | Error | Fix |
 |---|---|
 | `API [orgpolicy.googleapis.com] not enabled` | Step 2 |
-| `403 ... orgpolicy.policies.create` | `org-policy-admin` is missing `roles/orgpolicy.policyAdmin` on the folder/org (Step 6) |
-| `400 Role roles/orgpolicy.policyAdmin is not supported for this resource` | that role cannot be granted on a project; grant it on the folder or org (Step 6) |
+| `403 ... orgpolicy.policies.create` | `org-policy-admin` is missing `roles/orgpolicy.policyAdmin` on the organization (Step 6) |
+| `400 Role roles/orgpolicy.policyAdmin is not supported for this resource` | that role cannot be granted on a project or folder; grant it on the organization (Step 6) |
 | `quota project` / `SERVICE_DISABLED` | quota project lacks the APIs or `serviceUsageConsumer` |
 | `Error acquiring the state lock` | another run is active; wait, or `terraform force-unlock <id>` if stale |
 | `unresolved placeholders: REPLACE_WITH_...` | fill the value in `sot/*.json` |
