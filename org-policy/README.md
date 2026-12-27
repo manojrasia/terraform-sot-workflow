@@ -120,14 +120,22 @@ CI cannot run until its service account exists. `org-policy-admin` is created on
 gcloud iam service-accounts create org-policy-admin --project=$P --display-name="Org policy admin (CI)"
 ```
 
-Grant the roles that Terraform itself needs before the first apply (Terraform then keeps the same roles in sync from the SOT):
+Grant the org-policy role. `roles/orgpolicy.policyAdmin` **cannot be granted on a project** (GCP returns `400 Role ... is not supported for this resource`), so it is granted on the folder or organization above the project, once, by hand. Terraform does not manage this binding.
 
 ```bash
 SA=org-policy-admin@$P.iam.gserviceaccount.com
-for r in orgpolicy.policyAdmin iam.serviceAccountAdmin resourcemanager.projectIamAdmin serviceusage.serviceUsageConsumer; do
-  gcloud projects add-iam-policy-binding $P --member serviceAccount:$SA --role roles/$r
-done
+
+# Preferred (narrower): the folder that contains the project
+gcloud projects describe $P --format="value(parent.type,parent.id)"
+gcloud resource-manager folders add-iam-policy-binding <FOLDER_ID> --member serviceAccount:$SA --role roles/orgpolicy.policyAdmin
+
+# If the role is not accepted on the folder, grant it on the organization
+gcloud organizations add-iam-policy-binding 1050736301565 --member serviceAccount:$SA --role roles/orgpolicy.policyAdmin
 ```
+
+This role lets the account set org policies on everything below the point where it is granted, so use the lowest level that GCP accepts.
+
+The other roles are project-level and are managed by Terraform from the SOT.
 
 Then apply once as yourself (a project Owner):
 
@@ -144,7 +152,7 @@ Roles granted to `org-policy-admin`:
 
 | Role | Why |
 |---|---|
-| `roles/orgpolicy.policyAdmin` | create/update org policies on the project |
+| `roles/orgpolicy.policyAdmin` (folder/org, manual) | create/update org policies on the project |
 | `roles/iam.serviceAccountAdmin` | create the service accounts listed in the SOT |
 | `roles/resourcemanager.projectIamAdmin` | grant the project roles listed in the SOT |
 | `roles/serviceusage.serviceUsageConsumer` | use the project as API quota project |
@@ -156,7 +164,7 @@ gcloud storage buckets add-iam-policy-binding gs://$BUCKET \
   --member serviceAccount:$SA --role roles/storage.objectAdmin
 ```
 
-Never remove these roles from the SOT: CI would lock itself out.
+Never remove the project roles from the SOT: CI would lock itself out.
 
 ### Step 7 – Create the key and configure GitHub
 
@@ -471,7 +479,8 @@ To add another policy, copy an example from "SOT reference with examples" into `
 | Error | Fix |
 |---|---|
 | `API [orgpolicy.googleapis.com] not enabled` | Step 2 |
-| `403 ... orgpolicy.policies.create` | `org-policy-admin` is missing `roles/orgpolicy.policyAdmin` (Step 6) |
+| `403 ... orgpolicy.policies.create` | `org-policy-admin` is missing `roles/orgpolicy.policyAdmin` on the folder/org (Step 6) |
+| `400 Role roles/orgpolicy.policyAdmin is not supported for this resource` | that role cannot be granted on a project; grant it on the folder or org (Step 6) |
 | `quota project` / `SERVICE_DISABLED` | quota project lacks the APIs or `serviceUsageConsumer` |
 | `Error acquiring the state lock` | another run is active; wait, or `terraform force-unlock <id>` if stale |
 | `unresolved placeholders: REPLACE_WITH_...` | fill the value in `sot/*.json` |
