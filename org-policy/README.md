@@ -1,6 +1,6 @@
 # GCP Org Policy – SOT Terraform (project scope)
 
-Applies org-policy constraints (and the service accounts / IAM bindings that manage them) to one GCP project. JSON files in `sot/` are the source of truth; Terraform applies them; GitHub Actions plans on pull requests and applies on `main` after approval.
+Applies org-policy constraints (and the service accounts / IAM bindings that manage them) to one GCP project. JSON files in `sot/` are the source of truth; Terraform applies them; GitHub Actions (authenticating with a service-account key) plans on pull requests and applies on `org`/`main` after approval.
 
 ```text
 org-policy/
@@ -15,7 +15,7 @@ org-policy/
 │   └── outputs.tf
 ├── modules/org_policy/                     reusable module (org / folder / project)
 └── scripts/validate_org_policy_sot.py      JSON validator
-.github/workflows/terraform-org-policy.yml  CI (validate → plan on PR → apply on main)
+.github/workflows/terraform-org-policy.yml  CI (validate → plan on PR → apply on org/main)
 ```
 
 Current target: `cs-hc-a2be1b13e9214ce68c1ed28d` (Hybrid Connectivity).
@@ -29,7 +29,7 @@ Current target: `cs-hc-a2be1b13e9214ce68c1ed28d` (Hybrid Connectivity).
 3. Terraform reads both JSON files as variable files:
    - `module "baseline"` creates one `google_org_policy_policy` per constraint on `projects/<target_project_id>`.
    - `service_accounts.tf` creates service accounts and additive `google_project_iam_member` bindings.
-4. On a PR, CI runs `terraform plan`. On merge to `main`, CI runs `plan` + `apply` after the `gcp-org-policy` environment approval.
+4. On a PR, CI runs `terraform plan`. On merge to `org` or `main`, CI runs `plan` + `apply` after the `gcp-org-policy` environment approval. CI logs in with the `GCP_SA_KEY` secret (the `org-policy-sa` key).
 
 ---
 
@@ -52,13 +52,11 @@ gcloud services enable \
   orgpolicy.googleapis.com \
   cloudresourcemanager.googleapis.com \
   iam.googleapis.com \
-  iamcredentials.googleapis.com \
-  sts.googleapis.com \
   storage.googleapis.com \
   --project $P
 ```
 
-`orgpolicy` = policy API, `cloudresourcemanager`/`iam` = project IAM and service accounts, `iamcredentials`/`sts` = GitHub Workload Identity Federation, `storage` = state bucket.
+`orgpolicy` = policy API, `cloudresourcemanager`/`iam` = project IAM and service accounts, `storage` = state bucket.
 
 ### Step 3 – Create the Terraform state bucket
 
@@ -71,70 +69,7 @@ gcloud storage buckets create gs://$BUCKET --project=$P --location=asia-south1 \
 gcloud storage buckets update gs://$BUCKET --versioning
 ```
 
-### Step 4 – Create the CI service account (the identity Terraform runs as)
-
-Terraform cannot create the identity it runs as, so this one is created by hand. It is **not** in the SOT.
-
-```bash
-gcloud iam service-accounts create terraform-ci --project $P --display-name "Terraform CI (org policy)"
-export CI=terraform-ci@$P.iam.gserviceaccount.com
-
-for r in orgpolicy.policyAdmin iam.serviceAccountAdmin resourcemanager.projectIamAdmin serviceusage.serviceUsageConsumer; do
-  gcloud projects add-iam-policy-binding $P --member serviceAccount:$CI --role roles/$r
-done
-
-gcloud storage buckets add-iam-policy-binding gs://$BUCKET \
-  --member serviceAccount:$CI --role roles/storage.objectAdmin
-```
-
-| Role | Why |
-|---|---|
-| `orgpolicy.policyAdmin` | create/update org policies on the project |
-| `iam.serviceAccountAdmin` | create the service accounts listed in the SOT |
-| `resourcemanager.projectIamAdmin` | grant the project roles listed in the SOT |
-| `serviceusage.serviceUsageConsumer` | use the project as API quota project |
-| `storage.objectAdmin` (bucket) | read/write Terraform state |
-
-### Step 5 – Set up GitHub Workload Identity Federation (no JSON keys)
-
-Replace `<owner>/<repo>` with your GitHub repository (e.g. `myuser/terraform-sot-workflow`).
-
-```bash
-export REPO=<owner>/<repo>
-export PROJECT_NUMBER=$(gcloud projects describe $P --format='value(projectNumber)')
-
-gcloud iam workload-identity-pools create github-pool \
-  --project=$P --location=global --display-name="GitHub"
-
-gcloud iam workload-identity-pools providers create-oidc github-provider \
-  --project=$P --location=global --workload-identity-pool=github-pool \
-  --issuer-uri="https://token.actions.githubusercontent.com" \
-  --attribute-mapping="google.subject=assertion.sub,attribute.repository=assertion.repository,attribute.ref=assertion.ref" \
-  --attribute-condition="assertion.repository=='$REPO'"
-
-gcloud iam service-accounts add-iam-policy-binding $CI --project=$P \
-  --role=roles/iam.workloadIdentityUser \
-  --member="principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github-pool/attribute.repository/$REPO"
-
-# value for GCP_WIF_PROVIDER:
-echo "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github-pool/providers/github-provider"
-```
-
-The attribute condition limits the provider to your repository only.
-
-### Step 6 – Configure GitHub
-
-Repository **variables** (Settings → Secrets and variables → Actions → Variables), or with `gh`:
-
-```bash
-gh variable set GCP_WIF_PROVIDER  --body "projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github-pool/providers/github-provider"
-gh variable set GCP_TERRAFORM_SA  --body "$CI"
-gh variable set TF_STATE_BUCKET   --body "$BUCKET"
-```
-
-Then create an **Environment** named `gcp-org-policy` (Settings → Environments) and add yourself as a required reviewer. Protect the `main` branch (require PRs).
-
-### Step 7 – Fill in the SOT
+### Step 4 – Fill in the SOT
 
 Edit `sot/org_policies.auto.tfvars.json`:
 
@@ -160,16 +95,16 @@ Edit `sot/service_accounts.auto.tfvars.json`:
 
 ```json
 {
-  "service_accounts": { "org-policy-admin": "Applies org policies on this project (used by CI)" },
+  "service_accounts": { "org-policy-sa": "Applies org policies on this project (used by GitHub Actions CI)" },
   "project_iam_bindings": {
-    "roles/orgpolicy.policyAdmin": ["sa:org-policy-admin"]
+    "roles/orgpolicy.policyAdmin": ["sa:org-policy-sa"]
   }
 }
 ```
 
 `sa:<key>` refers to an account declared in `service_accounts`. `serviceAccount:...@...` and `group:...@...` members also work. Bindings are additive; existing project IAM is never removed.
 
-### Step 8 – Validate locally
+### Step 5 – Validate locally
 
 ```bash
 python3 org-policy/scripts/validate_org_policy_sot.py
@@ -177,35 +112,75 @@ terraform fmt -check -recursive org-policy
 terraform -chdir=org-policy/terraform init -backend=false && terraform -chdir=org-policy/terraform validate
 ```
 
-### Step 9 – First plan (local, as yourself)
+### Step 6 – First apply from your machine (creates `org-policy-sa` and its permissions)
+
+CI cannot run until its service account exists, so the first apply is done once by you (a project Owner). It creates the `org-policy-sa` service account, grants it the roles in `service_accounts.auto.tfvars.json`, and applies the policies.
 
 ```bash
 gcloud auth application-default login
 terraform -chdir=org-policy/terraform init -backend-config="bucket=$BUCKET"
-terraform -chdir=org-policy/terraform plan \
+terraform -chdir=org-policy/terraform plan -out=tfplan \
   -var-file=../sot/org_policies.auto.tfvars.json \
   -var-file=../sot/service_accounts.auto.tfvars.json
+terraform -chdir=org-policy/terraform apply tfplan
 ```
 
-Review the plan. Org policies only affect **new** changes; existing resources are not modified, but they can block future updates to them.
+Roles granted to `org-policy-sa`:
 
-### Step 10 – Apply through Git
+| Role | Why |
+|---|---|
+| `roles/orgpolicy.policyAdmin` | create/update org policies on the project |
+| `roles/iam.serviceAccountAdmin` | create the service accounts listed in the SOT |
+| `roles/resourcemanager.projectIamAdmin` | grant the project roles listed in the SOT |
+| `roles/serviceusage.serviceUsageConsumer` | use the project as API quota project |
+
+Give it access to the state bucket (not managed by Terraform, because the backend must exist first):
 
 ```bash
-git checkout -b add-baseline-policies
-git add . && git commit -m "Add org policy baseline"
-git push -u origin add-baseline-policies
+export SA=org-policy-sa@$P.iam.gserviceaccount.com
+gcloud storage buckets add-iam-policy-binding gs://$BUCKET \
+  --member serviceAccount:$SA --role roles/storage.objectAdmin
 ```
 
-Open a PR targeting `org` (or `main`) → CI validates and posts the plan in the job summary → merge → the push to `org`/`main` triggers CI to plan again and apply, after approval of the `gcp-org-policy` environment. Remove the required reviewers from that environment if you want the apply to run automatically with no approval.
+Never remove `org-policy-sa` or its roles from the SOT: CI would lock itself out.
 
-(You can also apply locally by adding `-out=tfplan` to the plan command and running `terraform -chdir=org-policy/terraform apply tfplan`.)
+### Step 7 – Create the key and configure GitHub
 
-### Step 11 – Verify
+```bash
+gcloud iam service-accounts keys create org-policy-sa-key.json --iam-account=$SA
+```
+
+In GitHub (Settings → Secrets and variables → Actions):
+
+1. **Secrets** tab → New repository secret → name `GCP_SA_KEY`, value = the full contents of `org-policy-sa-key.json`.
+2. **Variables** tab → New repository variable → name `TF_STATE_BUCKET`, value = your bucket name.
+3. Settings → Environments → create `gcp-org-policy` and add required reviewers (remove them if you want apply to run with no approval).
+4. Protect the `org` and `main` branches (require PRs).
+
+Then delete the local key file so it only lives in GitHub:
+
+```bash
+shred -u org-policy-sa-key.json
+```
+
+The key is long-lived: rotate it regularly (create a new key, update the secret, delete the old key with `gcloud iam service-accounts keys delete`). Never commit it. Secrets are not available to PRs from forks, so only same-repo PRs get a plan.
+
+### Step 8 – Change and apply through Git
+
+```bash
+git checkout -b my-change
+# edit sot/*.json, then:
+python3 org-policy/scripts/validate_org_policy_sot.py
+git add . && git commit -m "Update org policy" && git push -u origin my-change
+```
+
+Open a PR targeting `org` (or `main`) → CI validates and posts the plan in the job summary → merge → the push to `org`/`main` triggers CI to plan again and apply, after approval of the `gcp-org-policy` environment.
+
+### Step 9 – Verify
 
 ```bash
 gcloud org-policies list --project=$P
-gcloud org-policies describe compute.requireOsLogin --project=$P --effective
+gcloud org-policies describe gcp.resourceLocations --project=$P --effective
 gcloud iam service-accounts list --project=$P
 ```
 
@@ -333,11 +308,11 @@ Exempt one VM from the external IP block instead of using `deny_all`:
 ```json
 {
   "service_accounts": {
-    "org-policy-admin": "Applies org policies on this project (used by CI)",
+    "org-policy-sa": "Applies org policies on this project (used by CI)",
     "network-auditor": "Read-only network auditing"
   },
   "project_iam_bindings": {
-    "roles/orgpolicy.policyAdmin": ["sa:org-policy-admin"],
+    "roles/orgpolicy.policyAdmin": ["sa:org-policy-sa"],
     "roles/compute.networkViewer": [
       "sa:network-auditor",
       "serviceAccount:existing-sa@other-project.iam.gserviceaccount.com",
@@ -459,7 +434,7 @@ curl -s -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "x-goog-
 
 **Add a service account** – add it to `service_accounts` and its roles to `project_iam_bindings`.
 
-**Use as a template for another project** – copy the repo, change only `sot/*.json`, re-run Steps 1–6 for the new project. To target a folder or org, change `parent` in `terraform/main.tf` to `folders/ID` or `organizations/ID`.
+**Use as a template for another project** – copy the repo, change only `sot/*.json`, re-run Steps 1–7 for the new project. To target a folder or org, change `parent` in `terraform/main.tf` to `folders/ID` or `organizations/ID`.
 
 **Tear down** – `terraform -chdir=org-policy/terraform destroy` with the same `-var-file` flags. Policies and SOT-managed accounts are removed.
 
@@ -483,9 +458,10 @@ To add another policy, copy an example from "SOT reference with examples" into `
 | Error | Fix |
 |---|---|
 | `API [orgpolicy.googleapis.com] not enabled` | Step 2 |
-| `403 ... orgpolicy.policies.create` | `terraform-ci` is missing `roles/orgpolicy.policyAdmin` (Step 4) |
+| `403 ... orgpolicy.policies.create` | `org-policy-sa` is missing `roles/orgpolicy.policyAdmin` (Step 6) |
 | `quota project` / `SERVICE_DISABLED` | quota project lacks the APIs or `serviceUsageConsumer` |
 | `Error acquiring the state lock` | another run is active; wait, or `terraform force-unlock <id>` if stale |
 | `unresolved placeholders: REPLACE_WITH_...` | fill the value in `sot/*.json` |
 | `Invalid constraint name` | remove the `constraints/` prefix |
-| GitHub auth fails | check `GCP_WIF_PROVIDER`, `GCP_TERRAFORM_SA`, and that the repo in the attribute condition matches |
+| `must specify exactly one of "workload_identity_provider" or "credentials_json"` | repository secret `GCP_SA_KEY` is missing/empty, or the run is from a fork (Step 7) |
+| `403` on state bucket | grant `org-policy-sa` `roles/storage.objectAdmin` on the bucket (Step 6) |
