@@ -112,9 +112,24 @@ terraform fmt -check -recursive org-policy
 terraform -chdir=org-policy/terraform init -backend=false && terraform -chdir=org-policy/terraform validate
 ```
 
-### Step 6 – First apply from your machine (creates `org-policy-admin` and its permissions)
+### Step 6 – Create the CI service account and apply from your machine
 
-CI cannot run until its service account exists, so the first apply is done once by you (a project Owner). It creates the `org-policy-admin` service account, grants it the roles in `service_accounts.auto.tfvars.json`, and applies the policies.
+CI cannot run until its service account exists. `org-policy-admin` is created once by hand (console or `gcloud`), and Terraform only manages its **roles** (it does not create or delete the account, so a bad SOT edit can never remove the CI identity).
+
+```bash
+gcloud iam service-accounts create org-policy-admin --project=$P --display-name="Org policy admin (CI)"
+```
+
+Grant the roles that Terraform itself needs before the first apply (Terraform then keeps the same roles in sync from the SOT):
+
+```bash
+SA=org-policy-admin@$P.iam.gserviceaccount.com
+for r in orgpolicy.policyAdmin iam.serviceAccountAdmin resourcemanager.projectIamAdmin serviceusage.serviceUsageConsumer; do
+  gcloud projects add-iam-policy-binding $P --member serviceAccount:$SA --role roles/$r
+done
+```
+
+Then apply once as yourself (a project Owner):
 
 ```bash
 gcloud auth application-default login
@@ -137,12 +152,11 @@ Roles granted to `org-policy-admin`:
 Give it access to the state bucket (not managed by Terraform, because the backend must exist first):
 
 ```bash
-export SA=org-policy-admin@$P.iam.gserviceaccount.com
 gcloud storage buckets add-iam-policy-binding gs://$BUCKET \
   --member serviceAccount:$SA --role roles/storage.objectAdmin
 ```
 
-Never remove `org-policy-admin` or its roles from the SOT: CI would lock itself out.
+Never remove these roles from the SOT: CI would lock itself out.
 
 ### Step 7 – Create the key and configure GitHub
 
