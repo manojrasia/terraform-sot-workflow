@@ -118,7 +118,7 @@ CI cannot run until its service account exists, so the first apply is done once 
 
 ```bash
 gcloud auth application-default login
-terraform -chdir=org-policy/terraform init -backend-config="bucket=$BUCKET"
+terraform -chdir=org-policy/terraform init
 terraform -chdir=org-policy/terraform plan -out=tfplan \
   -var-file=../sot/org_policies.auto.tfvars.json \
   -var-file=../sot/service_accounts.auto.tfvars.json
@@ -153,9 +153,8 @@ gcloud iam service-accounts keys create org-policy-admin-key.json --iam-account=
 In GitHub (Settings → Secrets and variables → Actions):
 
 1. **Secrets** tab → New repository secret → name `ORG_SA_KEY`, value = the full contents of `org-policy-admin-key.json`.
-2. **Variables** tab → New repository variable → name `TF_STATE_BUCKET`, value = `terraform-state-buckets-svc`.
-3. Settings → Environments → create `gcp-org-policy` and add required reviewers (remove them if you want apply to run with no approval).
-4. Protect the `org` and `main` branches (require PRs).
+2. Settings → Environments → create `gcp-org-policy` and add required reviewers (remove them if you want apply to run with no approval).
+3. Protect the `org` and `main` branches (require PRs).
 
 Then delete the local key file so it only lives in GitHub:
 

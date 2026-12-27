@@ -67,7 +67,7 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
-      - run: terraform -chdir=${{ env.TF_DIR }} init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+      - run: terraform -chdir=${{ env.TF_DIR }} init
       - name: Plan
         run: terraform -chdir=${{ env.TF_DIR }} plan -no-color -input=false -lock-timeout=5m -out=tfplan -var-file=../sot/org_policies.auto.tfvars.json -var-file=../sot/service_accounts.auto.tfvars.json
       - name: Plan summary
@@ -108,6 +108,6 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
-      - run: terraform -chdir=${{ env.TF_DIR }} init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+      - run: terraform -chdir=${{ env.TF_DIR }} init
       - run: terraform -chdir=${{ env.TF_DIR }} plan -no-color -input=false -lock-timeout=5m -out=tfplan -var-file=../sot/org_policies.auto.tfvars.json -var-file=../sot/service_accounts.auto.tfvars.json
       - run: terraform -chdir=${{ env.TF_DIR }} apply -input=false tfplan
