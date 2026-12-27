@@ -29,7 +29,7 @@ Current target: `cs-hc-a2be1b13e9214ce68c1ed28d` (Hybrid Connectivity).
 3. Terraform reads both JSON files as variable files:
    - `module "baseline"` creates one `google_org_policy_policy` per constraint on `projects/<target_project_id>`.
    - `service_accounts.tf` creates service accounts and additive `google_project_iam_member` bindings.
-4. On a PR, CI runs `terraform plan`. On merge to `org` or `main`, CI runs `plan` + `apply` after the `gcp-org-policy` environment approval. CI logs in with the `GCP_SA_KEY` secret (the `org-policy-sa` key).
+4. On a PR, CI runs `terraform plan`. On merge to `org` or `main`, CI runs `plan` + `apply` after the `gcp-org-policy` environment approval. CI logs in with the `GCP_SA_KEY` secret (the `org-policy-admin` key).
 
 ---
 
@@ -95,9 +95,9 @@ Edit `sot/service_accounts.auto.tfvars.json`:
 
 ```json
 {
-  "service_accounts": { "org-policy-sa": "Applies org policies on this project (used by GitHub Actions CI)" },
+  "service_accounts": { "org-policy-admin": "Applies org policies on this project (used by GitHub Actions CI)" },
   "project_iam_bindings": {
-    "roles/orgpolicy.policyAdmin": ["sa:org-policy-sa"]
+    "roles/orgpolicy.policyAdmin": ["sa:org-policy-admin"]
   }
 }
 ```
@@ -112,9 +112,9 @@ terraform fmt -check -recursive org-policy
 terraform -chdir=org-policy/terraform init -backend=false && terraform -chdir=org-policy/terraform validate
 ```
 
-### Step 6 – First apply from your machine (creates `org-policy-sa` and its permissions)
+### Step 6 – First apply from your machine (creates `org-policy-admin` and its permissions)
 
-CI cannot run until its service account exists, so the first apply is done once by you (a project Owner). It creates the `org-policy-sa` service account, grants it the roles in `service_accounts.auto.tfvars.json`, and applies the policies.
+CI cannot run until its service account exists, so the first apply is done once by you (a project Owner). It creates the `org-policy-admin` service account, grants it the roles in `service_accounts.auto.tfvars.json`, and applies the policies.
 
 ```bash
 gcloud auth application-default login
@@ -125,7 +125,7 @@ terraform -chdir=org-policy/terraform plan -out=tfplan \
 terraform -chdir=org-policy/terraform apply tfplan
 ```
 
-Roles granted to `org-policy-sa`:
+Roles granted to `org-policy-admin`:
 
 | Role | Why |
 |---|---|
@@ -137,22 +137,22 @@ Roles granted to `org-policy-sa`:
 Give it access to the state bucket (not managed by Terraform, because the backend must exist first):
 
 ```bash
-export SA=org-policy-sa@$P.iam.gserviceaccount.com
+export SA=org-policy-admin@$P.iam.gserviceaccount.com
 gcloud storage buckets add-iam-policy-binding gs://$BUCKET \
   --member serviceAccount:$SA --role roles/storage.objectAdmin
 ```
 
-Never remove `org-policy-sa` or its roles from the SOT: CI would lock itself out.
+Never remove `org-policy-admin` or its roles from the SOT: CI would lock itself out.
 
 ### Step 7 – Create the key and configure GitHub
 
 ```bash
-gcloud iam service-accounts keys create org-policy-sa-key.json --iam-account=$SA
+gcloud iam service-accounts keys create org-policy-admin-key.json --iam-account=$SA
 ```
 
 In GitHub (Settings → Secrets and variables → Actions):
 
-1. **Secrets** tab → New repository secret → name `GCP_SA_KEY`, value = the full contents of `org-policy-sa-key.json`.
+1. **Secrets** tab → New repository secret → name `GCP_SA_KEY`, value = the full contents of `org-policy-admin-key.json`.
 2. **Variables** tab → New repository variable → name `TF_STATE_BUCKET`, value = your bucket name.
 3. Settings → Environments → create `gcp-org-policy` and add required reviewers (remove them if you want apply to run with no approval).
 4. Protect the `org` and `main` branches (require PRs).
@@ -160,7 +160,7 @@ In GitHub (Settings → Secrets and variables → Actions):
 Then delete the local key file so it only lives in GitHub:
 
 ```bash
-shred -u org-policy-sa-key.json
+shred -u org-policy-admin-key.json
 ```
 
 The key is long-lived: rotate it regularly (create a new key, update the secret, delete the old key with `gcloud iam service-accounts keys delete`). Never commit it. Secrets are not available to PRs from forks, so only same-repo PRs get a plan.
@@ -308,11 +308,11 @@ Exempt one VM from the external IP block instead of using `deny_all`:
 ```json
 {
   "service_accounts": {
-    "org-policy-sa": "Applies org policies on this project (used by CI)",
+    "org-policy-admin": "Applies org policies on this project (used by CI)",
     "network-auditor": "Read-only network auditing"
   },
   "project_iam_bindings": {
-    "roles/orgpolicy.policyAdmin": ["sa:org-policy-sa"],
+    "roles/orgpolicy.policyAdmin": ["sa:org-policy-admin"],
     "roles/compute.networkViewer": [
       "sa:network-auditor",
       "serviceAccount:existing-sa@other-project.iam.gserviceaccount.com",
@@ -458,10 +458,10 @@ To add another policy, copy an example from "SOT reference with examples" into `
 | Error | Fix |
 |---|---|
 | `API [orgpolicy.googleapis.com] not enabled` | Step 2 |
-| `403 ... orgpolicy.policies.create` | `org-policy-sa` is missing `roles/orgpolicy.policyAdmin` (Step 6) |
+| `403 ... orgpolicy.policies.create` | `org-policy-admin` is missing `roles/orgpolicy.policyAdmin` (Step 6) |
 | `quota project` / `SERVICE_DISABLED` | quota project lacks the APIs or `serviceUsageConsumer` |
 | `Error acquiring the state lock` | another run is active; wait, or `terraform force-unlock <id>` if stale |
 | `unresolved placeholders: REPLACE_WITH_...` | fill the value in `sot/*.json` |
 | `Invalid constraint name` | remove the `constraints/` prefix |
 | `must specify exactly one of "workload_identity_provider" or "credentials_json"` | repository secret `GCP_SA_KEY` is missing/empty, or the run is from a fork (Step 7) |
-| `403` on state bucket | grant `org-policy-sa` `roles/storage.objectAdmin` on the bucket (Step 6) |
+| `403` on state bucket | grant `org-policy-admin` `roles/storage.objectAdmin` on the bucket (Step 6) |
