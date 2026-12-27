@@ -53,17 +53,17 @@ jobs:
           python-version: "3.12"
       - name: Validate SOT JSON (no placeholders)
         run: python org-policy/scripts/validate_org_policy_sot.py
-      - name: Check GCP_SA_KEY secret is set
+      - name: Check ORG_SA_KEY secret is set
         env:
-          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          ORG_SA_KEY: ${{ secrets.ORG_SA_KEY }}
         run: |
-          if [ -z "$GCP_SA_KEY" ]; then
-            echo "::error::Repository secret GCP_SA_KEY is empty or missing (Settings > Secrets and variables > Actions > Secrets)."
+          if [ -z "$ORG_SA_KEY" ]; then
+            echo "::error::Repository secret ORG_SA_KEY is empty or missing (Settings > Secrets and variables > Actions > Secrets)."
             exit 1
           fi
       - uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          credentials_json: ${{ secrets.ORG_SA_KEY }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}
@@ -94,17 +94,17 @@ jobs:
         with:
           python-version: "3.12"
       - run: python org-policy/scripts/validate_org_policy_sot.py
-      - name: Check GCP_SA_KEY secret is set
+      - name: Check ORG_SA_KEY secret is set
         env:
-          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          ORG_SA_KEY: ${{ secrets.ORG_SA_KEY }}
         run: |
-          if [ -z "$GCP_SA_KEY" ]; then
-            echo "::error::Repository secret GCP_SA_KEY is empty or missing (Settings > Secrets and variables > Actions > Secrets)."
+          if [ -z "$ORG_SA_KEY" ]; then
+            echo "::error::Repository secret ORG_SA_KEY is empty or missing (Settings > Secrets and variables > Actions > Secrets)."
             exit 1
           fi
       - uses: google-github-actions/auth@v2
         with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          credentials_json: ${{ secrets.ORG_SA_KEY }}
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ env.TF_VERSION }}

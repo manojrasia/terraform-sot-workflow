@@ -29,7 +29,7 @@ Current target: `cs-hc-a2be1b13e9214ce68c1ed28d` (Hybrid Connectivity).
 3. Terraform reads both JSON files as variable files:
    - `module "baseline"` creates one `google_org_policy_policy` per constraint on `projects/<target_project_id>`.
    - `service_accounts.tf` creates service accounts and additive `google_project_iam_member` bindings.
-4. On a PR, CI runs `terraform plan`. On merge to `org` or `main`, CI runs `plan` + `apply` after the `gcp-org-policy` environment approval. CI logs in with the `GCP_SA_KEY` secret (the `org-policy-admin` key).
+4. On a PR, CI runs `terraform plan`. On merge to `org` or `main`, CI runs `plan` + `apply` after the `gcp-org-policy` environment approval. CI logs in with the `ORG_SA_KEY` secret (the `org-policy-admin` key).
 
 ---
 
@@ -63,7 +63,7 @@ gcloud services enable \
 Pick a globally unique name and a region.
 
 ```bash
-export BUCKET=<globally-unique-bucket-name>
+export BUCKET=terraform-state-buckets-svc
 gcloud storage buckets create gs://$BUCKET --project=$P --location=asia-south1 \
   --uniform-bucket-level-access --public-access-prevention
 gcloud storage buckets update gs://$BUCKET --versioning
@@ -152,8 +152,8 @@ gcloud iam service-accounts keys create org-policy-admin-key.json --iam-account=
 
 In GitHub (Settings → Secrets and variables → Actions):
 
-1. **Secrets** tab → New repository secret → name `GCP_SA_KEY`, value = the full contents of `org-policy-admin-key.json`.
-2. **Variables** tab → New repository variable → name `TF_STATE_BUCKET`, value = your bucket name.
+1. **Secrets** tab → New repository secret → name `ORG_SA_KEY`, value = the full contents of `org-policy-admin-key.json`.
+2. **Variables** tab → New repository variable → name `TF_STATE_BUCKET`, value = `terraform-state-buckets-svc`.
 3. Settings → Environments → create `gcp-org-policy` and add required reviewers (remove them if you want apply to run with no approval).
 4. Protect the `org` and `main` branches (require PRs).
 
@@ -463,5 +463,5 @@ To add another policy, copy an example from "SOT reference with examples" into `
 | `Error acquiring the state lock` | another run is active; wait, or `terraform force-unlock <id>` if stale |
 | `unresolved placeholders: REPLACE_WITH_...` | fill the value in `sot/*.json` |
 | `Invalid constraint name` | remove the `constraints/` prefix |
-| `must specify exactly one of "workload_identity_provider" or "credentials_json"` | repository secret `GCP_SA_KEY` is missing/empty, or the run is from a fork (Step 7) |
+| `must specify exactly one of "workload_identity_provider" or "credentials_json"` | repository secret `ORG_SA_KEY` is missing/empty, or the run is from a fork (Step 7) |
 | `403` on state bucket | grant `org-policy-admin` `roles/storage.objectAdmin` on the bucket (Step 6) |

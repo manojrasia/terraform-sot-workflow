@@ -8,7 +8,7 @@ terraform {
     }
   }
 
-  # Bucket is injected at init time: terraform init -backend-config="bucket=<state-bucket>"
+  # Bucket is injected at init time: terraform init -backend-config="bucket=terraform-state-buckets-svc"
   backend "gcs" {
     prefix = "org-policy/terraform.tfstate"
   }
